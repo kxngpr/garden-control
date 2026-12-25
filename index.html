@@ -964,5 +964,64 @@ connect();
 setInterval(updateDateTime, 1000);
 updateDateTime();
 </script>
+  <script>
+// บอร์ดเป็นคนตั้งเวลา หน้าเว็บไม่สั่งซ้ำ
+checkAuto = function(){};
+// ไม่ส่งตารางเก่าในเบราว์เซอร์ไปทับบอร์ดตอนเชื่อมต่อ
+resyncAllSchedules = function(){};
+
+const editing = {};   // โซนที่กรอกเวลาไม่ครบ
+
+updateSchedule = function(id){
+  const on  = document.getElementById(`on-${id}`).value;
+  const off = document.getElementById(`off-${id}`).value;
+  editing[id] = !!on !== !!off;
+  if(editing[id]) return;           // รอให้กรอกครบทั้งสองช่อง
+
+  if(on && off){
+    const t = v => Number(v.slice(0,2)) * 60 + Number(v.slice(3));
+    const mins = (t(off) - t(on) + 1440) % 1440;
+    if(mins === 0 || mins > 120){
+      showToast("ตั้งได้ 1-120 นาที");
+      return;
+    }
+  }
+  if(!client.isConnected()){
+    showToast("ยังไม่ได้เชื่อมต่อ ไม่ได้บันทึก");
+    return;
+  }
+  schedules[id] = { on: on || null, off: off || null };
+  publishSchedule(id);
+  showToast("ส่งให้บอร์ดแล้ว รอยืนยัน...");
+};
+
+// แสดงสถานะจริงและตารางจริงจากบอร์ด
+client.onMessageArrived = (msg) => {
+  espLastSeen = Date.now();
+  updateEspBadge(true);
+
+  const p = msg.payloadString.split("|");
+  if(p[0] !== "STATE") return;
+  const list = p[2].split(",");
+
+  for(let id = 1; id <= 6; id++){
+    setValveUI(id, p[1][id-1] === "1" ? 1 : 0);
+    if(editing[id]) continue;
+
+    const has = list[id-1] !== "-";
+    const [on, off] = has ? list[id-1].split("/") : ["", ""];
+    schedules[id] = { on: on || null, off: off || null };
+
+    for(const [key, val] of [["on", on], ["off", off]]){
+      const el = document.getElementById(`${key}-${id}`);
+      if(document.activeElement !== el) el.value = val;
+    }
+    const tag = document.getElementById(`tag-${id}`);
+    tag.innerText = has ? `${on} → ${off}` : "ค่าเริ่มต้น " + (id <= 3 ? "05:00 → 05:30" : "05:30 → 06:00");
+    tag.style.color = has ? "#3d7a56" : "#7a9680";
+    document.getElementById(`saved-badge-${id}`).classList.toggle("show", has);
+  }
+};
+</script>
 </body>
 </html>
